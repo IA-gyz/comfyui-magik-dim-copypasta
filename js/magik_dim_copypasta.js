@@ -1,7 +1,30 @@
 // magik_dim_copypasta.js
 import { app } from "../../scripts/app.js";
+import { createClipboard } from "./dim_size_clipboard.js";
 
-let sizeClipboard = null; // { width, height }
+// Clipboard survives page refreshes via localStorage (best-effort; falls back
+// to memory-only when storage is unavailable).
+const clipboard = createClipboard({ storage: globalThis.localStorage });
+
+function toast(severity, summary, detail, life = 2000) {
+    app.extensionManager?.toast?.add({ severity, summary, detail, life });
+}
+
+function selectedNodes() {
+    return app.canvas?.selected_nodes
+        ? Object.values(app.canvas.selected_nodes)
+        : [];
+}
+
+function isTypingTarget(target) {
+    const tag = target?.tagName;
+    return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+    );
+}
 
 app.registerExtension({
     name: "Magik Dim CopyPasta",
@@ -17,51 +40,83 @@ app.registerExtension({
             {
                 content: "📐 Copy Node Size",
                 callback: () => {
-                    sizeClipboard = {
-                        width: node.size[0],
-                        height: node.size[1],
-                    };
-                    app.extensionManager.toast.add({
-                        severity: "info",
-                        summary: "Copied Node Size",
-                        detail: `${sizeClipboard.width} × ${sizeClipboard.height}`,
-                        life: 3000,
-                    });
+                    const copied = clipboard.copy(node.size);
+                    if (!copied) return;
+                    toast(
+                        "info",
+                        "Copied Node Size",
+                        `${copied.width} × ${copied.height}`,
+                        3000
+                    );
                 },
             },
             {
                 content: "📐 Paste Node Size",
                 callback: () => {
-                    if (!sizeClipboard) {
-                        app.extensionManager.toast.add({
-                            severity: "warn",
-                            summary: "Nothing to paste",
-                            detail: "Copy a node size first.",
-                            life: 2000,
-                        });
+                    if (!clipboard.size) {
+                        toast("warn", "Nothing to paste", "Copy a node size first.");
                         return;
                     }
-                    const selected = app.canvas?.selected_nodes
-                        ? Object.values(app.canvas.selected_nodes)
-                        : [];
+                    const selected = selectedNodes();
                     const targets =
                         selected.length > 1 && selected.includes(node) ? selected : [node];
-                    for (const target of targets) {
-                        if (target?.size) {
-                            target.size = [sizeClipboard.width, sizeClipboard.height];
-                        }
-                    }
+                    const { applied, width, height } = clipboard.paste(targets);
                     app.canvas?.setDirty(true, true);
-                    app.extensionManager.toast.add({
-                        severity: "success",
-                        summary: "Node Size Pasted",
-                        detail: `${sizeClipboard.width} × ${sizeClipboard.height} on ${targets.length} node${targets.length === 1 ? "" : "s"}`,
-                        life: 2000,
-                    });
+                    toast(
+                        "success",
+                        "Node Size Pasted",
+                        `${width} × ${height} on ${applied.length} node${applied.length === 1 ? "" : "s"}`
+                    );
                 },
                 // Disable if clipboard is empty
-                disabled: !sizeClipboard,
+                disabled: !clipboard.size,
             },
         ];
+    },
+
+    setup() {
+        // Keyboard shortcuts: Alt+C copies the size of the first selected node,
+        // Alt+V pastes it onto all selected nodes. Alt avoids browser-reserved
+        // combinations like Ctrl+Shift+C (DevTools).
+        const onKeyDown = (e) => {
+            if (!e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target)) return;
+            const key = e.key.toLowerCase();
+            if (key !== "c" && key !== "v") return;
+
+            const selected = selectedNodes();
+            if (selected.length === 0) {
+                toast("warn", "No nodes selected", "Select at least one node first.");
+                return;
+            }
+
+            if (key === "c") {
+                const source = selected[0];
+                const copied = clipboard.copy(source?.size);
+                if (!copied) return;
+                toast(
+                    "info",
+                    "Copied Node Size",
+                    `${copied.width} × ${copied.height}`,
+                    3000
+                );
+            } else {
+                if (!clipboard.size) {
+                    toast("warn", "Nothing to paste", "Copy a node size first.");
+                    return;
+                }
+                const { applied, width, height } = clipboard.paste(selected);
+                app.canvas?.setDirty(true, true);
+                toast(
+                    "success",
+                    "Node Size Pasted",
+                    `${width} × ${height} on ${applied.length} node${applied.length === 1 ? "" : "s"}`
+                );
+            }
+            e.preventDefault();
+        };
+
+        document.addEventListener("keydown", onKeyDown);
+        // No unload hook exists for extensions; the listener lives for the
+        // page lifetime, which matches the extension's own lifetime.
     },
 });

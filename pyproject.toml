@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-magik-dim-copypasta"
-version = "1.0.0"
+version = "1.1.0"
 description = 'Magik Dim Copypasta'
 authors = [{name = "IA-gyz"}]
 license = {text = "MIT"}
