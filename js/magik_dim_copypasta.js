@@ -16,6 +16,18 @@ function selectedNodes() {
         : [];
 }
 
+// Route size mutations through the graph change lifecycle so pastes are
+// undoable and the workflow is marked modified (same pattern as the
+// auto-arrange / bundles sibling packs).
+function pasteSize(targets) {
+    const graph = app.graph;
+    graph?.beforeChange?.();
+    const result = clipboard.paste(targets);
+    graph?.afterChange?.();
+    graph?.change?.();
+    return result;
+}
+
 function isTypingTarget(target) {
     const tag = target?.tagName;
     return (
@@ -60,7 +72,7 @@ app.registerExtension({
                     const selected = selectedNodes();
                     const targets =
                         selected.length > 1 && selected.includes(node) ? selected : [node];
-                    const { applied, width, height } = clipboard.paste(targets);
+                    const { applied, width, height } = pasteSize(targets);
                     app.canvas?.setDirty(true, true);
                     toast(
                         "success",
@@ -104,7 +116,7 @@ app.registerExtension({
                     toast("warn", "Nothing to paste", "Copy a node size first.");
                     return;
                 }
-                const { applied, width, height } = clipboard.paste(selected);
+                const { applied, width, height } = pasteSize(selected);
                 app.canvas?.setDirty(true, true);
                 toast(
                     "success",
